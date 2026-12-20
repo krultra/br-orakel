@@ -28,6 +28,11 @@
     "react-dom": "^19.1.1",
     "tsx": "^4.19.4"
   },
+  "overrides": {
+    "duckdb": {
+      "node-gyp": "^13.2.0"
+    }
+  },
   "devDependencies": {
     "@types/node": "^22.15.0",
     "@types/react": "^19.1.0",
