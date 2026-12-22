@@ -1,6 +1,6 @@
 import { access } from 'node:fs/promises';
 import path from 'node:path';
-import duckdb from 'duckdb';
+import { DuckDbQueryQueue } from './duckdb-query.js';
 import type { OrganizationAdapter } from '../domain/adapters.js';
 import type { Organization } from '../domain/types.js';
 
@@ -8,10 +8,6 @@ export const DATASET_ORGANIZATION_SOURCE_ID = 'source-brreg-hackathon-dataset';
 const DEFAULT_DATASET_PATH = path.resolve('data/raw/dim_virksomhet.parquet');
 
 type DatasetRow = Record<string, unknown>;
-type DuckDbConnection = {
-  all(sql: string, callback: (error: Error | null, rows: DatasetRow[]) => void): void;
-  close(): void;
-};
 
 export interface DatasetOrganizationAdapterOptions {
   filePath?: string;
@@ -63,8 +59,7 @@ function mapOrganization(row: DatasetRow): Organization | null {
 
 export class DatasetOrganizationAdapter implements OrganizationAdapter {
   private readonly filePath: string;
-  private readonly database = new duckdb.Database(':memory:');
-  private readonly connection = this.database.connect() as DuckDbConnection;
+  private readonly queries = new DuckDbQueryQueue();
 
   constructor(options: DatasetOrganizationAdapterOptions = {}) {
     this.filePath = path.resolve(options.filePath ?? DEFAULT_DATASET_PATH);
@@ -103,8 +98,7 @@ export class DatasetOrganizationAdapter implements OrganizationAdapter {
   }
 
   close(): void {
-    this.connection.close();
-    this.database.close();
+    // Queries own and close their connections; no persistent resource remains.
   }
 
   private async ensureAvailable(): Promise<void> {
@@ -119,8 +113,6 @@ export class DatasetOrganizationAdapter implements OrganizationAdapter {
   }
 
   private all(sql: string): Promise<DatasetRow[]> {
-    return new Promise((resolve, reject) => {
-      this.connection.all(sql, (error, rows) => error ? reject(error) : resolve(rows));
-    });
+    return this.queries.query(sql);
   }
 }
