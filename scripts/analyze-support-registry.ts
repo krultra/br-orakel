@@ -1,5 +1,5 @@
 import path from 'node:path';
-import duckdb from 'duckdb';
+import { DuckDBInstance } from '@duckdb/node-api';
 
 const root = path.resolve(process.argv[2] ?? 'data/raw');
 const assignmentFile = path.join(root, 'stoettetildeling_2020_2025.csv');
@@ -7,10 +7,9 @@ const schemeFile = path.join(root, 'stoetteordning_2020_2025.csv');
 const organizationFile = path.join(root, 'dim_virksomhet.parquet');
 
 type Row = Record<string, unknown>;
-type Connection = { all(sql: string, callback: (error: Error | null, rows: Row[]) => void): void; close(): void };
-const database = new duckdb.Database(':memory:');
-const connection = database.connect() as Connection;
-const all = <T extends Row>(sql: string) => new Promise<T[]>((resolve, reject) => connection.all(sql, (error, rows) => error ? reject(error) : resolve(rows as T[])));
+const database = await DuckDBInstance.create(':memory:');
+const connection = await database.connect().catch((error) => { database.closeSync(); throw error; });
+const all = async <T extends Row>(sql: string) => (await connection.runAndReadAll(sql)).getRowObjectsJS() as T[];
 const json = (value: unknown) => JSON.stringify(value, (_key, item) => typeof item === 'bigint' ? Number(item) : item, 2);
 const csv = (file: string) => `read_csv_auto('${file.replaceAll("'", "''")}', delim=';', header=true, encoding='utf-16', sample_size=100000, ignore_errors=true)`;
 const amount = `TRY_CAST(REPLACE(REPLACE(REPLACE("Tildelt beløp", ' ', ''), '.', ''), ',', '.') AS DOUBLE)`;
@@ -29,6 +28,6 @@ try {
   };
   console.log(json(result));
 } finally {
-  connection.close();
-  database.close();
+  connection.closeSync();
+  database.closeSync();
 }

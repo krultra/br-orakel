@@ -1,6 +1,6 @@
 import { access } from 'node:fs/promises';
 import path from 'node:path';
-import duckdb from 'duckdb';
+import { DuckDbQueryQueue } from './duckdb-query.js';
 import type { SupportAward, SupportRegistryResult } from '../domain/types.js';
 import type { SupportRegistryAdapter } from '../domain/adapters.js';
 
@@ -10,7 +10,6 @@ const AWARDS_FILE = 'stoettetildeling_2020_2025.csv';
 const SCHEMES_FILE = 'stoetteordning_2020_2025.csv';
 
 type DatasetRow = Record<string, unknown>;
-type DuckDbConnection = { all(sql: string, callback: (error: Error | null, rows: DatasetRow[]) => void): void };
 
 export interface SupportRegistryAdapterOptions {
   rawPath?: string;
@@ -80,8 +79,7 @@ function mapAward(row: DatasetRow): SupportAward | null {
 export class DatasetSupportRegistryAdapter implements SupportRegistryAdapter {
   private readonly rawPath: string;
   private readonly maxRows: number;
-  private readonly database = new duckdb.Database(':memory:');
-  private readonly connection = this.database.connect() as DuckDbConnection;
+  private readonly queries = new DuckDbQueryQueue();
   private readonly cache = new Map<string, Promise<SupportRegistryResult>>();
 
   constructor(options: SupportRegistryAdapterOptions = {}) {
@@ -149,7 +147,7 @@ export class DatasetSupportRegistryAdapter implements SupportRegistryAdapter {
   }
 
   private all(sql: string): Promise<DatasetRow[]> {
-    return new Promise((resolve, reject) => this.connection.all(sql, (error, rows) => error ? reject(error) : resolve(rows)));
+    return this.queries.query(sql);
   }
 }
 

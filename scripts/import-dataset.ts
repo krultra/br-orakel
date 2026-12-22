@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import duckdb from 'duckdb';
+import { DuckDBInstance } from '@duckdb/node-api';
 import type { DatasetImportOptions } from '../src/domain/types.js';
 
 const args = process.argv.slice(2);
@@ -33,16 +33,10 @@ const reader = format === 'csv'
       ? `read_parquet('${escapeSqlString(input)}')`
       : `read_json_auto('${escapeSqlString(input)}', union_by_name=true)`;
 
-type DuckDbConnection = { run(sql: string, callback: (error: Error | null) => void): void; all(sql: string, callback: (error: Error | null, rows: Array<Record<string, unknown>>) => void): void; close(): void };
-const database = new duckdb.Database(output);
-const connection = database.connect() as DuckDbConnection;
-
-const run = (sql: string) => new Promise<void>((resolve, reject) => {
-  connection.run(sql, (error: Error | null) => error ? reject(error) : resolve());
-});
-const all = <T extends Record<string, unknown>>(sql: string) => new Promise<T[]>((resolve, reject) => {
-  connection.all(sql, (error: Error | null, rows: Record<string, unknown>[]) => error ? reject(error) : resolve(rows as T[]));
-});
+const database = await DuckDBInstance.create(output);
+const connection = await database.connect().catch((error) => { database.closeSync(); throw error; });
+const run = async (sql: string) => { await connection.run(sql); };
+const all = async <T extends Record<string, unknown>>(sql: string) => (await connection.runAndReadAll(sql)).getRowObjectsJS() as T[];
 
 try {
   // The source stays on disk and DuckDB scans it. JS only receives schema metadata.
@@ -60,6 +54,6 @@ try {
   const count = await all<{ count: bigint }>('SELECT COUNT(*) AS count FROM normalized_source');
   console.log(JSON.stringify({ output, parquetPath, rows: Number(count[0]?.count ?? 0), orgColumn: orgColumn ?? null, filtered: Boolean(options.orgNumber && orgColumn) }, null, 2));
 } finally {
-  connection.close();
-  database.close();
+  connection.closeSync();
+  database.closeSync();
 }
